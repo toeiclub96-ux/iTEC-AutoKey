@@ -4,7 +4,7 @@
 
 ## สำหรับผู้ใช้
 
-1. ดาวน์โหลด `iTEC AutoKey.exe` จากหน้า [Releases](https://github.com/toeiclub96-ux/iTEC-AutoKey/releases) ไฟล์เดียวพอ วางไว้ที่ไหนก็ได้
+1. ดาวน์โหลด `iTEC.AutoKey.exe` จากหน้า [Releases](https://github.com/toeiclub96-ux/iTEC-AutoKey/releases) ไฟล์เดียวพอ วางไว้ที่ไหนก็ได้
 2. เปิดโปรแกรม ครั้งแรกจะดาวน์โหลดราว 90 MB ครั้งต่อไปจะเช็กเวอร์ชันใหม่ให้เอง
 3. ตั้งรหัสผ่านของเครื่องนี้ (ครั้งแรกเท่านั้น)
 4. เปิดหน้า "ลูกค้า (Customer)" ใน ITECStock ค้างไว้

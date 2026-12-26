@@ -78,6 +78,7 @@ def main() -> None:
     from theme import Window
     root = Window()
     root.withdraw()
+    root.update()  # without this, customtkinter hides the window again when mainloop() starts
     lock = single_instance()
     if not lock:
         messagebox.showinfo(APP_NAME, "โปรแกรมเปิดอยู่แล้ว", parent=root)
