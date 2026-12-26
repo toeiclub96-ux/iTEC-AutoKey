@@ -32,6 +32,7 @@ def start_check() -> None:
     """Opens every screen without showing it, so the launcher knows that this version can start."""
     import tempfile
 
+    import shared_password
     from itec_driver import ItecDriver
     from job_queue import JobQueue
     from pdf_reader import find_tesseract
@@ -44,6 +45,7 @@ def start_check() -> None:
     packaged, tesseract = getattr(sys, "_MEIPASS", None), find_tesseract()
     if not os.path.exists(tesseract) or (packaged and not tesseract.startswith(packaged)):
         raise FileNotFoundError("tesseract")  # other computers have only the copy inside the package
+    shared_password.load()  # a damaged file would lock everyone out
     with tempfile.TemporaryDirectory() as folder:
         root = Window()
         root.withdraw()
@@ -86,6 +88,7 @@ def main() -> None:
 
     import customtkinter as ctk
 
+    import shared_password
     from itec_driver import ItecDriver
     from itec_opener import ItecOpener
     from job_queue import JobQueue
@@ -105,7 +108,7 @@ def main() -> None:
     icon = here / "logo.ico"
     if icon.exists():
         root.iconbitmap(default=str(icon))
-    if not Login(root, settings).wait():
+    if not Login(root, settings, shared_password.load()).wait():
         return
     queue = JobQueue(str(data / "queue.db"))
     queue.purge()

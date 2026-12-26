@@ -49,6 +49,25 @@ class LoginWindow(unittest.TestCase):
         self.type(login, "ถูก")
         self.assertTrue(login.accepted)
 
+    def test_shared_password_replaces_the_one_of_this_computer(self):
+        class Shared:
+            check = staticmethod(lambda value: value == "กลาง")
+        self.settings.set_password("ของเครื่อง")
+        login = Login(self.root, self.settings, Shared)
+        self.assertEqual(len(login.entries), 1)
+        self.type(login, "ของเครื่อง")
+        self.assertFalse(login.accepted)
+        self.type(login, "กลาง")
+        self.assertTrue(login.accepted)
+
+    def test_new_computer_is_not_asked_to_choose_when_shared(self):
+        class Shared:
+            check = staticmethod(lambda value: False)
+        login = Login(self.root, self.settings, Shared)
+        self.assertEqual(len(login.entries), 1)
+        self.type(login, "")
+        self.assertFalse(login.accepted)
+
     def test_closing_is_not_accepted(self):
         self.settings.set_password("ถูก")
         login = Login(self.root, self.settings)

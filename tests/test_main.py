@@ -26,6 +26,10 @@ class SelfTest(unittest.TestCase):
     def test_start_check_opens_every_screen(self):
         main.start_check()
 
+    def test_start_check_refuses_a_damaged_shared_password(self):
+        with mock.patch("shared_password.load", side_effect=ValueError), self.assertRaises(ValueError):
+            main.start_check()
+
 
 class Startup(unittest.TestCase):
     def test_main_window_is_visible_after_login(self):
@@ -49,6 +53,7 @@ class Startup(unittest.TestCase):
             settings.save()
             with (mock.patch.dict(os.environ, LOCALAPPDATA=folder), mock.patch.object(Login, "wait", log_in),
                   mock.patch.object(main, "single_instance", return_value=1),
+                  mock.patch("shared_password.load", return_value=None),
                   mock.patch.object(main.sys, "argv", ["main.py", "--home", folder])):
                 main.main()
         self.assertEqual(seen, [("normal", 1)])

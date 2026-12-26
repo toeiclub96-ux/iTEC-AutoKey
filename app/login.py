@@ -8,10 +8,11 @@ from theme import ACCENT, ACCENT_HOVER, CARD, LINE, MUTED, RED, TEXT, center, fo
 
 
 class Login:
-    def __init__(self, root, settings):
-        self.root, self.settings, self.accepted = root, settings, False
+    def __init__(self, root, settings, shared=None):
+        """`shared` is the administrator's password. Without it, this computer has its own."""
+        self.root, self.settings, self.shared, self.accepted = root, settings, shared, False
         self.finished = tk.BooleanVar(root, False)
-        first_run = not settings.has_password
+        first_run = not shared and not settings.has_password
         self.page = ctk.CTkFrame(root, fg_color="transparent")
         self.page.pack(fill="both", expand=True)
         card = ctk.CTkFrame(self.page, fg_color=CARD, border_color=LINE, border_width=1, corner_radius=16)
@@ -23,7 +24,7 @@ class Login:
                      text="คีย์ลูกค้าจากใบจัดส่งเข้า ITECStock อัตโนมัติ\nทำงานเบื้องหลัง ไม่แย่งเมาส์และคีย์บอร์ด"
                      ).pack(fill="x", pady=(4, 18))
         prompts = (["ตั้งรหัสผ่านใหม่ (เปิดใช้ครั้งแรก)", "พิมพ์รหัสผ่านอีกครั้ง"] if first_run
-                   else ["ใส่รหัสผ่านเพื่อเข้าใช้งาน"])
+                   else ["ใส่รหัสผ่านที่ได้จากผู้ดูแล" if shared else "ใส่รหัสผ่านเพื่อเข้าใช้งาน"])
         self.entries = []
         for prompt in prompts:
             ctk.CTkLabel(inside, text=prompt, font=font(14), text_color=TEXT, anchor="w").pack(fill="x")
@@ -42,7 +43,10 @@ class Login:
 
     def submit(self):
         values = [entry.get() for entry in self.entries]
-        if self.settings.has_password:
+        if self.shared:
+            if not self.shared.check(values[0]):
+                return self._refuse("รหัสผ่านไม่ถูกต้อง ขอรหัสจากผู้ดูแล")
+        elif self.settings.has_password:
             if not self.settings.check_password(values[0]):
                 return self._refuse("รหัสผ่านไม่ถูกต้อง ลองใหม่อีกครั้ง")
         elif not values[0]:
