@@ -16,7 +16,7 @@ import theme
 from appdata import APP_NAME
 from itec_driver import ItecDriver, ItecNotReady
 from itec_opener import OpenFailed
-from job_queue import EDITABLE, FINISHED, JobQueue
+from job_queue import EDITABLE, FINISHED, JobQueue, needs_confirmation
 from models import Status
 from pdf_reader import PROVINCES, PdfUnreadable, read_pdf
 from runner import Runner
@@ -30,7 +30,7 @@ TABS = {"รอคีย์": (Status.READY, Status.SAVING), "ต้องแก
         "สำเร็จ": (Status.DONE,), "ข้าม": (Status.SKIPPED, Status.DUPLICATE, Status.USER_HANDLED)}
 TAB_ICONS = {"รอคีย์": "ready", "ต้องแก้": "fix", "ต้องตรวจ": "check", "สำเร็จ": "done", "ข้าม": "skip"}
 HINTS = {"รอคีย์": "พร้อมคีย์ คลิกที่ชื่อหรือจังหวัดเพื่อแก้ได้",
-         "ต้องแก้": "ข้อมูลไม่ครบ คลิกที่ชื่อหรือจังหวัดเพื่อแก้",
+         "ต้องแก้": "คลิกที่ชื่อหรือจังหวัดเพื่อแก้ ถ้าจังหวัดถูกแล้วให้เลือกรายการแล้วกด ยืนยันจังหวัด",
          "ต้องตรวจ": "ไม่แน่ใจว่าบันทึกแล้วหรือไม่ ค้นเลขออเดอร์ใน ITECStock ก่อนกดคีย์ใหม่",
          "สำเร็จ": "บันทึกลง ITECStock แล้ว แสดง 2 ชั่วโมงล่าสุด",
          "ข้าม": "ไม่ได้คีย์ เพราะซ้ำ ถูกเอาออก หรือไม่ใช่ใบจัดส่ง ดูเหตุผลที่หมายเหตุ"}
@@ -49,7 +49,6 @@ CREDIT = "Powered by Toei · iHC"
 DROP_TEXT = "ลากไฟล์ PDF มาวางที่นี่ หรือคลิกเพื่อเลือก"
 ZONES = {name: zone for zone, name in PROVINCES.items()}
 ZONE_ITEMS = sorted(f"{name} ({zone})" for name, zone in ZONES.items())
-SENDER_ZONE = "33"
 SHOW_FINISHED_SECONDS = 2 * 3600
 POLL_MS, ITEC_CHECK_SECONDS = 50, 3
 
@@ -171,6 +170,7 @@ class App:
         for text, new in (("เอาออกจากคิว", Status.SKIPPED), ("จัดการเองแล้ว", Status.USER_HANDLED),
                           ("คีย์ใหม่", Status.READY)):
             self.action_buttons[new] = self._small_button(actions, text, lambda s=new: self.change_selected(s))
+        self.confirm_button = self._small_button(actions, "ยืนยันจังหวัด", self.confirm_selected)
         self.raw_button = self._small_button(actions, "ดูข้อความดิบ", self.show_raw)
 
         middle = ctk.CTkFrame(card, fg_color="transparent")
@@ -533,8 +533,6 @@ class App:
     def _row(self, job):
         o, notes = job.order, [job.reason] if job.reason else []
         editable = job.status in EDITABLE
-        if editable and o.zone_id == SENDER_ZONE:
-            notes.append("ตรวจจังหวัด อาจเป็นที่อยู่ผู้ส่ง")
         if o.is_comset:
             notes.append("คอมประกอบ")
         if job.status in (Status.SAVING, Status.DUPLICATE, Status.USER_HANDLED):
@@ -554,6 +552,7 @@ class App:
         chosen = [self.jobs[i].status for i in self._selected() if i in self.jobs]
         for new, button in self.action_buttons.items():
             button.configure(state="normal" if any(s in CHANGES[new][0] for s in chosen) else "disabled")
+        self.confirm_button.configure(state="normal" if self._to_confirm() else "disabled")
         self.raw_button.configure(state="normal" if len(chosen) == 1 else "disabled")
         for key in ("skip_comset", "skip_duplicate"):  # these are read when a run starts
             self.option_boxes[key].configure(state="disabled" if self.busy else "normal")
@@ -581,6 +580,16 @@ class App:
         if name not in self._main_icons:
             self._main_icons[name] = icon(name, 16, ("#FFFFFF", "#FFFFFF"))
         return self._main_icons[name]
+
+    def _to_confirm(self):
+        return [i for i in self._selected() if i in self.jobs and self.jobs[i].status in EDITABLE
+                and needs_confirmation(self.jobs[i].order)]
+
+    def confirm_selected(self):
+        self._commit_editor()
+        for job_id in self._to_confirm():
+            self.queue.confirm_province(job_id)
+        self.refresh()
 
     def change_selected(self, status):
         self._commit_editor()

@@ -43,9 +43,32 @@ class Sorting(QueueCase):
         self.queue.add([order("A", name="ไม่พบชื่อ"), order("B", name=" ")])
         self.assertEqual(self.statuses(), [Status.NEEDS_FIX] * 2)
 
-    def test_nakhon_nayok_is_ready(self):
+    def test_sender_province_waits_for_confirmation(self):
         self.queue.add([order(zone_id="33", province="นครนายก")])
+        self.assertEqual(self.statuses(), [Status.NEEDS_FIX])
+        self.queue.update(1, name="สมหญิง")  # editing the name says nothing about the province
+        self.assertEqual(self.statuses(), [Status.NEEDS_FIX])
+        self.queue.confirm_province(1)
         self.assertEqual(self.statuses(), [Status.READY])
+        self.queue = self.open()
+        self.assertEqual(self.statuses(), [Status.READY])
+
+    def test_choosing_a_province_is_a_confirmation(self):
+        self.queue.add([order("A", zone_id="33", province="นครนายก"), order("B")])
+        self.queue.update(1, zone_id="54")
+        self.queue.update(2, zone_id="33")
+        self.assertEqual(self.statuses(), [Status.READY] * 2)
+
+    def test_confirming_does_not_hide_another_problem(self):
+        self.queue.add([order(zone_id="33", province="นครนายก", name="ไม่พบชื่อ")])
+        self.queue.confirm_province(1)
+        self.assertEqual(self.statuses(), [Status.NEEDS_FIX])
+
+    def test_order_queued_by_an_older_version_is_checked_again(self):
+        self.queue.add([order(zone_id="33", province="นครนายก")])
+        self.queue.set_status(1, Status.READY)
+        self.queue = self.open()
+        self.assertEqual(self.statuses(), [Status.NEEDS_FIX])
 
     def test_ready_only_after_everything_is_fixed(self):
         self.queue.add([order(zone_id="0", province="ไม่พบจังหวัด", name="ไม่พบชื่อ")])

@@ -13,6 +13,8 @@ FINISHED = (Status.DONE, Status.DUPLICATE, Status.SKIPPED, Status.USER_HANDLED)
 ACTIVE = (Status.NEEDS_FIX, Status.READY, Status.SAVING, Status.CHECK)
 EDITABLE = (Status.NEEDS_FIX, Status.READY)
 CONFLICT = "เลขออเดอร์ซ้ำในคิวแต่ข้อมูลไม่ตรงกัน"
+SENDER_ZONE = "33"  # Nakhon Nayok, where the shop sends from
+CONFIRM_PROVINCE = "ยืนยันจังหวัด อาจเป็นที่อยู่ผู้ส่ง"
 INTERRUPTED = "โปรแกรมหยุดระหว่างบันทึก โปรดตรวจใน ITECStock"
 
 
@@ -34,6 +36,11 @@ def _fingerprint(order: Order) -> str:
     return json.dumps([order.code, order.type_id, order.zone_id, order.name], ensure_ascii=False)
 
 
+def needs_confirmation(order: Order) -> bool:
+    """The reader may have taken the sender's address instead of the customer's."""
+    return order.zone_id == SENDER_ZONE and not order.province_confirmed
+
+
 class JobQueue:
     """Safe to use from several threads: one connection guarded by a lock."""
 
@@ -47,6 +54,9 @@ class JobQueue:
             self._db.execute("CREATE INDEX IF NOT EXISTS jobs_code ON jobs (code)")
             self._db.execute("UPDATE jobs SET status = ?, reason = ?, updated_at = ? WHERE status = ?",
                              (Status.CHECK, INTERRUPTED, self._clock(), Status.SAVING))
+            for job in self.jobs(Status.READY):  # an older version may have had fewer checks
+                if self._problem(job):
+                    self._recheck(job)
 
     def close(self) -> None:
         with self._lock:
@@ -115,9 +125,13 @@ class JobQueue:
                 job.order.name = name.strip()
             if zone_id is not None:
                 job.order.zone_id, job.order.province = zone_id, PROVINCES.get(zone_id, "ไม่พบจังหวัด")
+                job.order.province_confirmed = True
             self._db.execute("UPDATE jobs SET order_json = ? WHERE id = ?",
                              (json.dumps(asdict(job.order), ensure_ascii=False), job_id))
             self._recheck(job)
+
+    def confirm_province(self, job_id: int) -> None:
+        self.update(job_id, zone_id=self.get(job_id).order.zone_id)
 
     def set_status(self, job_id: int, status: Status, reason: str = "") -> None:
         with self._lock, self._db:
@@ -174,4 +188,6 @@ class JobQueue:
         if self._db.execute(f"SELECT 1 FROM jobs WHERE code = ? AND id != ? AND status IN ({_marks(ACTIVE)})",
                             (job.order.code, job.id, *ACTIVE)).fetchone():
             return CONFLICT
+        if needs_confirmation(job.order):
+            return CONFIRM_PROVINCE
         return ""

@@ -18,6 +18,7 @@ class Order:
     is_comset: bool = False
     matched_zip: str = "-"
     raw_text: str = ""
+    province_confirmed: bool = False  # by the user
 
 
 class Status(StrEnum):

@@ -320,8 +320,19 @@ class Editing(UiCase):
     def test_warnings_shown(self):
         self.add(a=([order("A", zone_id="33", province="นครนายก", is_comset=True)], []))
         note = self.app.table.set("1", "note")
-        self.assertIn("ตรวจจังหวัด", note)
+        self.assertIn("ยืนยันจังหวัด", note)
         self.assertIn("คอมประกอบ", note)
+
+    def test_confirm_province_button(self):
+        self.add(a=([order("A", zone_id="33", province="นครนายก"), order("B", zone_id="0")], []))
+        self.app.show_tab("ต้องแก้")
+        for row, state in (("2", "disabled"), ("1", "normal")):
+            self.app.table.selection_set(row)
+            self.app._update_buttons()
+            self.assertEqual(self.app.confirm_button.cget("state"), state)
+        self.app.table.selection_set("1", "2")
+        self.app.confirm_selected()
+        self.assertEqual([j.status for j in self.queue.jobs()], [Status.READY, Status.NEEDS_FIX])
 
 
 class Running(UiCase):
