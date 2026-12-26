@@ -1,7 +1,7 @@
 """An in-memory ITECStock with the same methods as WinApi, copied from docs/itec-window-notes.md."""
 from winapi import ItecNotResponding
 
-MAIN, FORM, POPUP = 1, 2, 3
+MAIN, FORM, POPUP, OTHER_COPY = 1, 2, 3, 900
 PROVINCES = ["Not Specify Zone", "กรุงเทพมหานคร", "ชลบุรี", "ทั่วไป"]
 LISTS = {
     "type": (["Not Specify Customer Type", "LAZADA", "SHOPEE", "TIK TOK", "ทั่วไป"], ["0", "2", "3", "9", "1"]),
@@ -24,6 +24,7 @@ class FakeItec:
         self.running, self.form_open, self.popup = True, False, None
         self.ok_clicks, self.opened, self.writes, self.popup_clicks = 0, 0, 0, []
         self.saved = []
+        self.other_copy = None  # title of a window in a second ITECStock that the user has open
         self.values, self.picked = {}, {}
         self.controls = {}
         for i, (key, (label, top)) in enumerate(ROWS.items()):
@@ -45,7 +46,10 @@ class FakeItec:
     def top_windows(self, exe="ITECStock2007.exe"):
         if not self.running:
             return []
-        return [h for h, there in ((POPUP, self.popup), (FORM, self.form_open), (MAIN, True)) if there]
+        return [h for h, there in ((OTHER_COPY, self.other_copy), (POPUP, self.popup), (FORM, self.form_open), (MAIN, True)) if there]
+
+    def pid(self, hwnd):
+        return 2 if hwnd == OTHER_COPY else 1
 
     def children(self, hwnd):
         if hwnd == FORM and self.form_open:
@@ -59,6 +63,8 @@ class FakeItec:
             raise ItecNotResponding(str(hwnd))
 
     def text(self, hwnd):
+        if hwnd == OTHER_COPY:
+            return self.other_copy
         self._check(hwnd)
         if hwnd == MAIN:
             return "ลูกค้า (Customer)"
@@ -80,7 +86,7 @@ class FakeItec:
         self.values[key] = "คนพิมพ์ทับ" if key == self.overwrite_field else value
 
     def class_name(self, hwnd):
-        if hwnd in (MAIN, FORM):
+        if hwnd in (MAIN, FORM, OTHER_COPY):
             return "WindowsForms10.Window.8.app.0"
         if hwnd == POPUP:
             return "#32770"
@@ -95,6 +101,8 @@ class FakeItec:
     def is_window(self, hwnd):
         if not self.running:
             return False
+        if hwnd == OTHER_COPY:
+            return bool(self.other_copy)
         if hwnd == MAIN:
             return True
         return bool(self.popup) if hwnd == POPUP or hwnd >= 300 else self.form_open

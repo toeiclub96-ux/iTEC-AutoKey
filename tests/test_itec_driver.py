@@ -30,6 +30,22 @@ class Enter(unittest.TestCase):
             driver(api).enter(order(type_id=type_id))
             self.assertEqual(api.saved[0]["type"], type_id)
 
+    def test_other_itec_copies_are_ignored(self):
+        for title in ("แสดงรายการขายสินค้าแบบบิล (Sell Bill View)", "Confirm Save Data (ยืนยันการบันทึกข้อมูล)",
+                      "Add Customer (เพิ่ม รายการลูกค้า)"):
+            with self.subTest(title):
+                api = FakeItec()
+                api.other_copy = title
+                self.assertEqual(driver(api).enter(order()).outcome, Outcome.SAVED)
+                self.assertEqual((len(api.saved), api.popup_clicks), (1, ["&Yes"]))
+
+    def test_two_customer_windows_are_explained(self):
+        api = FakeItec()
+        api.other_copy = "ลูกค้า (Customer)"
+        with self.assertRaisesRegex(ItecNotReady, "มากกว่า 1"):
+            driver(api).enter(order())
+        self.assertEqual(api.writes, 0)
+
     def test_before_save_called_before_ok(self):
         api, seen = FakeItec(), []
         driver(api).enter(order(), before_save=lambda: seen.append(api.ok_clicks))

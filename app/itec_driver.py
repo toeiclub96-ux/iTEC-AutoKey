@@ -83,10 +83,12 @@ class ItecDriver:
         return Result(Outcome.MISMATCH, f"ค่าในฟอร์มไม่ตรง: {problem}")
 
     # --- windows ---
-    def _windows(self) -> dict[int, str]:
+    def _windows(self, main=None) -> dict[int, str]:
+        """Visible windows. With `main`, only those of its copy: the user may have other copies open."""
+        pid = self.api.pid(main) if main else None
         found = {}
         for h in self.api.top_windows():
-            if self.api.is_visible(h):
+            if self.api.is_visible(h) and (pid is None or self.api.pid(h) == pid):
                 title = self._text(h)
                 if title:
                     found[h] = title
@@ -114,9 +116,11 @@ class ItecDriver:
     def _ready_main(self) -> int:
         windows = self._windows()
         mains = [h for h, title in windows.items() if title.startswith(MAIN_TITLE)]
-        if len(mains) != 1:
+        if len(mains) > 1:
+            raise ItecNotReady("หน้า 'ลูกค้า (Customer)' เปิดอยู่มากกว่า 1 หน้า โปรดเปิดไว้หน้าเดียว")
+        if not mains:
             raise ItecNotReady("ไม่พบหน้า 'ลูกค้า (Customer)' โปรดเปิดใน ITECStock ก่อน")
-        if any(title.startswith(FORM_TITLE) for title in windows.values()):
+        if any(title.startswith(FORM_TITLE) for title in self._windows(mains[0]).values()):
             raise ItecNotReady("หน้า 'เพิ่ม รายการลูกค้า' เปิดค้างอยู่ โปรดปิดก่อน")
         if not self._wait(lambda: self.api.is_enabled(mains[0]), min(self.timeout, 1.0)):
             raise ItecNotReady("ITECStock มีหน้าต่างอื่นเปิดค้างอยู่ โปรดปิดก่อน")
@@ -124,7 +128,7 @@ class ItecDriver:
 
     def _open_form(self, main) -> int:
         self.api.post_key(main, VK_F2)
-        form = self._wait(lambda: next((h for h, t in self._windows().items() if t.startswith(FORM_TITLE)), None))
+        form = self._wait(lambda: next((h for h, t in self._windows(main).items() if t.startswith(FORM_TITLE)), None))
         if not form:
             raise ItecNotReady("เปิดหน้า 'เพิ่ม รายการลูกค้า' ไม่ได้")
         return form
@@ -207,7 +211,7 @@ class ItecDriver:
             if self._gone(main):
                 raise ItecNotResponding("ITECStock ปิดไประหว่างบันทึก")
             # Windows reuses handles: ignore the answered popup only while it is still the confirmation.
-            popups = {h: t for h, t in self._windows().items() if h not in (main, form)
+            popups = {h: t for h, t in self._windows(main).items() if h not in (main, form)
                       and not (h == confirmed and t.startswith(CONFIRM_TITLE))}
             for popup, title in popups.items():
                 parts = [(h, self.api.class_name(h), self._text(h)) for h in self.api.children(popup)]
