@@ -1,10 +1,12 @@
-"""User options and the start-up password, kept as JSON. The password itself is never stored."""
+"""User options, the start-up password (only its hash) and the ITECStock login (encrypted), kept as JSON."""
 import hashlib
 import hmac
 import json
 import os
 import secrets
 from dataclasses import dataclass, field
+
+from secret import protect, unprotect
 
 ROUNDS = 200_000
 
@@ -16,6 +18,9 @@ class Settings:
     skip_duplicate: bool = True
     auto_start: bool = False
     appearance: str = "system"  # or "light", "dark"
+    auto_open: bool = False
+    itec_user: str = ""
+    _itec_password: str = field(default="", repr=False)  # encrypted
     _password: dict = field(default_factory=dict, repr=False)
 
     @classmethod
@@ -26,14 +31,27 @@ class Settings:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
         return cls(path, bool(data["skip_comset"]), bool(data["skip_duplicate"]), bool(data["auto_start"]),
-                   data.get("appearance", "system"), data["password"])
+                   data.get("appearance", "system"), bool(data.get("auto_open")), data.get("itec_user", ""),
+                   data.get("itec_password", ""), data["password"])
 
     def save(self) -> None:
         data = {"skip_comset": self.skip_comset, "skip_duplicate": self.skip_duplicate,
-                "auto_start": self.auto_start, "appearance": self.appearance, "password": self._password}
+                "auto_start": self.auto_start, "appearance": self.appearance, "auto_open": self.auto_open,
+                "itec_user": self.itec_user, "itec_password": self._itec_password, "password": self._password}
         with open(self.path + ".tmp", "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
         os.replace(self.path + ".tmp", self.path)
+
+    @property
+    def has_itec_login(self) -> bool:
+        return bool(self.itec_user and self._itec_password)
+
+    def set_itec_login(self, user: str, password: str) -> None:
+        self.itec_user, self._itec_password = user, protect(password) if user else ""
+
+    def itec_password(self) -> str:
+        """Raises OSError when the file came from another user or computer."""
+        return unprotect(self._itec_password)
 
     @property
     def has_password(self) -> bool:

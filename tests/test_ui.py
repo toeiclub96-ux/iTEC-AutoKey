@@ -9,6 +9,7 @@ import context  # noqa: F401  (must come first)
 import main
 from fake_itec import FakeItec
 from itec_driver import ItecDriver
+from itec_opener import OpenFailed
 from job_queue import JobQueue
 from models import Status
 from pdf_reader import PdfUnreadable, SkippedPage
@@ -142,6 +143,67 @@ class Layout(UiCase):
         gate.set()
         self.pump(lambda: not self.app.busy)
         self.assertEqual([j.status for j in self.queue.jobs()], [Status.DONE, Status.READY])
+
+
+class OpeningItec(UiCase):
+    class Opener:
+        def __init__(self, error=None):
+            self.error, self.calls = error, []
+
+        def open(self, user, password):
+            self.calls.append((user, password))
+            if self.error:
+                raise self.error
+
+    def save_login(self, user="u", password="p"):
+        self.app.itec_user.delete(0, "end")
+        self.app.itec_user.insert(0, user)
+        self.app.itec_password.insert(0, password)
+        if password:
+            self.assertEqual(self.app.itec_password._entry.cget("show"), "●")
+        self.app.save_itec_login()
+
+    def test_without_a_login_it_asks_for_one(self):
+        self.app.opener = self.Opener()
+        self.app.open_itec()
+        self.assertIs(self.app.page, self.app.settings_page)
+        self.assertEqual(self.app.opener.calls, [])
+
+    def test_saved_login_is_used_and_the_box_is_cleared(self):
+        self.app.opener, self.api.running = self.Opener(), False
+        self.save_login()
+        self.assertEqual(self.app.itec_password.get(), "")
+        self.assertTrue(Settings.load(self.settings.path).auto_open)
+        self.app.open_itec()
+        self.pump(lambda: not self.app.opening)
+        self.assertEqual(self.app.opener.calls, [("u", "p")])
+
+    def test_already_open_is_not_opened_again(self):
+        self.app.opener = self.Opener()
+        self.save_login()
+        self.app.open_itec()
+        self.pump(lambda: not self.app.opening)
+        self.assertEqual(self.app.opener.calls, [])
+
+    def test_blocked_customer_window_does_not_start_a_second_copy(self):
+        self.app.opener = self.Opener()
+        self.save_login()
+        self.api.user_opens_form()
+        self.app.open_itec()
+        self.pump(lambda: self.said("เปิดค้างอยู่"))
+        self.assertEqual(self.app.opener.calls, [])
+
+    def test_failure_is_reported_once(self):
+        self.app.opener, self.api.running = self.Opener(OpenFailed("รหัสไม่ถูกต้อง")), False
+        self.save_login()
+        self.app.open_itec()
+        self.pump(lambda: self.said("รหัสไม่ถูกต้อง"))
+        self.assertEqual(len(self.app.opener.calls), 1)
+
+    def test_empty_user_removes_the_login(self):
+        self.save_login()
+        self.save_login("", "")
+        self.assertFalse(self.settings.has_itec_login or self.settings.auto_open)
 
 
 class Editing(UiCase):

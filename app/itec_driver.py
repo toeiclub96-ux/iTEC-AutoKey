@@ -52,6 +52,10 @@ class ItecDriver:
     def check_ready(self) -> None:
         self._ready_main()
 
+    def customer_open(self) -> bool:
+        """True even when another window blocks it: opening a second Customer window would confuse typing."""
+        return any(title.startswith(MAIN_TITLE) for title in self._windows().values())
+
     def enter(self, order: Order, before_save: Callable[[], None] = lambda: None) -> Result:
         problem = ""
         for _ in range(2):

@@ -87,6 +87,7 @@ def main() -> None:
     import customtkinter as ctk
 
     from itec_driver import ItecDriver
+    from itec_opener import ItecOpener
     from job_queue import JobQueue
     from login import Login
     from settings import Settings
@@ -108,7 +109,8 @@ def main() -> None:
         return
     queue = JobQueue(str(data / "queue.db"))
     queue.purge()
-    app = App(root, queue, ItecDriver(WinApi()), settings, str(home / "bot_logs"))
+    app = App(root, queue, ItecDriver(WinApi()), settings, str(home / "bot_logs"),
+              opener=ItecOpener(WinApi()))
     if error := option("--update-error"):
         app.say(f"อัปเดตไม่ได้ ใช้เวอร์ชันเดิมต่อ: {error}")
     root.mainloop()

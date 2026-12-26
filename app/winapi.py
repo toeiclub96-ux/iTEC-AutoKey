@@ -73,6 +73,11 @@ class WinApi:
         _u.EnumWindows(_ENUM(lambda h, _: found.append(h) or True), 0)
         return [h for h in found if _exe_name(h).lower() == exe.lower()]
 
+    def pid(self, hwnd: int) -> int:
+        pid = w.DWORD()
+        _u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return pid.value
+
     def children(self, hwnd: int) -> list[int]:
         found = []
         _u.EnumChildWindows(hwnd, _ENUM(lambda h, _: found.append(h) or True), 0)

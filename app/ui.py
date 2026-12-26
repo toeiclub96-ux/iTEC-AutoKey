@@ -15,6 +15,7 @@ from tkinterdnd2 import DND_FILES
 import theme
 from appdata import APP_NAME
 from itec_driver import ItecDriver, ItecNotReady
+from itec_opener import OpenFailed
 from job_queue import EDITABLE, JobQueue
 from models import Status
 from pdf_reader import PROVINCES, PdfUnreadable, read_pdf
@@ -41,8 +42,10 @@ CHANGES = {Status.SKIPPED: ((Status.NEEDS_FIX, Status.READY), "ผู้ใช�
            Status.READY: ((Status.CHECK,), "")}
 OPTIONS = {"skip_comset": ("ข้ามคอมประกอบ", "ไม่คีย์ออเดอร์ที่เป็นคอมประกอบ รายการยังอยู่ในคิว"),
            "skip_duplicate": ("ข้ามออเดอร์ซ้ำ", "ถ้ามีเลขออเดอร์ใน ITECStock แล้ว ให้ทำรายการถัดไป ถ้าปิดไว้จะหยุดรอ"),
+           "auto_open": ("เปิด ITECStock เองตอนเริ่มโปรแกรม", "ใช้ชื่อและรหัส ITECStock ที่บันทึกไว้ด้านล่าง"),
            "auto_start": ("เริ่มเองเมื่ออ่านเสร็จ", "คีย์ลง ITECStock ทันทีหลังอ่าน PDF โดยไม่รอให้กดเริ่ม")}
 APPEARANCES = {"ตามเครื่อง": "system", "สว่าง": "light", "มืด": "dark"}
+CREDIT = "Powered by Toei · iHC"
 DROP_TEXT = "ลากไฟล์ PDF มาวางที่นี่ หรือคลิกเพื่อเลือก"
 ZONES = {name: zone for zone, name in PROVINCES.items()}
 ZONE_ITEMS = sorted(f"{name} ({zone})" for name, zone in ZONES.items())
@@ -53,9 +56,9 @@ POLL_MS, ITEC_CHECK_SECONDS = 50, 3
 
 class App:
     def __init__(self, root, queue: JobQueue, driver: ItecDriver, settings: Settings, log_folder: str,
-                 reader: Callable = read_pdf):
+                 reader: Callable = read_pdf, opener=None):
         self.root, self.queue, self.driver, self.settings = root, queue, driver, settings
-        self.log_folder, self.reader = log_folder, reader
+        self.log_folder, self.reader, self.opener, self.opening = log_folder, reader, opener, False
         self.events, self.to_read = queues.Queue(), queues.Queue()
         self.runner = Runner(queue, driver, lambda name, data: self.events.put((name, data)))
         self.messages, self.tab = [], "รอคีย์"
@@ -70,6 +73,8 @@ class App:
         for target in (self._read_files, self._watch_itec):
             threading.Thread(target=target, daemon=True).start()
         self._timer = root.after(POLL_MS, self._poll)
+        if settings.auto_open and settings.has_itec_login:
+            self.open_itec()
 
     # --- layout ---
     def _build(self):
@@ -107,8 +112,16 @@ class App:
             count.place(relx=1, rely=0.5, x=-14, anchor="e")
             count.bind("<Button-1>", lambda _, n=name: self.show_tab(n))
             self.tab_buttons[name], self.tab_counts[name] = button, count
+        about = ctk.CTkFrame(side, fg_color="transparent")
+        about.pack(side="bottom", fill="x", padx=20, pady=(0, 12))
+        for text in (f"เวอร์ชัน {VERSION}", CREDIT):
+            ctk.CTkLabel(about, text=text, font=font(12), text_color=MUTED, anchor="w", height=18).pack(fill="x")
         self.settings_button = self._nav_button(side, "ตั้งค่า", "settings", lambda: self._show_page(self.settings_page))
-        self.settings_button.pack(side="bottom", fill="x", padx=12, pady=(4, 16))
+        self.settings_button.pack(side="bottom", fill="x", padx=12, pady=(4, 8))
+        self.open_button = ctk.CTkButton(side, text="เปิด ITECStock", command=self.open_itec, font=font(14), height=34,
+                                         corner_radius=8, fg_color="transparent", border_width=1, border_color=LINE,
+                                         text_color=TEXT, hover_color=LINE)
+        self.open_button.pack(side="bottom", fill="x", padx=16, pady=4)
         self.itec_label = ctk.CTkLabel(side, text="ITEC: กำลังตรวจ", font=font(13), text_color=MUTED, anchor="w",
                                        justify="left", wraplength=180)
         self.itec_label.pack(side="bottom", fill="x", padx=20, pady=6)
@@ -189,8 +202,10 @@ class App:
     def _build_settings(self, page):
         ctk.CTkLabel(page, text="ตั้งค่า", font=font(24), text_color=TEXT, anchor="w").pack(
             fill="x", padx=24, pady=(24, 12))
-        card = self._card(page)
-        card.pack(fill="x", padx=20)
+        area = ctk.CTkScrollableFrame(page, fg_color="transparent")  # scrolls when the window is small
+        area.pack(fill="both", expand=True, padx=(12, 4), pady=(0, 12))
+        card = self._card(area)
+        card.pack(fill="x", padx=8)
         self.option_boxes = {}
         for key, (title, text) in OPTIONS.items():
             setattr(self, key, tk.BooleanVar(self.root, getattr(self.settings, key)))
@@ -209,8 +224,23 @@ class App:
         self.appearance.set(next(k for k, v in APPEARANCES.items() if v == self.settings.appearance))
         self.appearance.pack(side="right")
 
-        ctk.CTkLabel(page, text=f"{APP_NAME} เวอร์ชัน {VERSION}", font=font(13), text_color=MUTED, anchor="w").pack(
-            fill="x", padx=24, pady=14)
+        card = self._card(area)
+        card.pack(fill="x", padx=8, pady=12)
+        row = self._settings_row(card, "บัญชี ITECStock", "รหัสผ่านถูกเข้ารหัสและเก็บในเครื่องนี้เท่านั้น")
+        self.itec_user, self.itec_password = (
+            ctk.CTkEntry(row, width=170, height=36, corner_radius=8, font=font(14), border_color=LINE, fg_color=CARD,
+                         text_color=TEXT, placeholder_text=hint, show=show)
+            for hint, show in (("ชื่อผู้ใช้", ""), ("รหัสผ่าน", "●")))
+        self.login_button = ctk.CTkButton(row, text="บันทึก", width=80, height=36, corner_radius=8, font=font(14),
+                                          fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#FFFFFF",
+                                          command=self.save_itec_login)
+        for widget in (self.login_button, self.itec_password, self.itec_user):
+            widget.pack(side="right", padx=(8, 0))
+        self.login_note = ctk.CTkLabel(card, text="", font=font(13), text_color=MUTED, anchor="w")
+        self.login_note.pack(fill="x", padx=20, pady=(0, 12))
+        if self.settings.has_itec_login:
+            self.itec_user.insert(0, self.settings.itec_user)
+            self.login_note.configure(text="บันทึกไว้แล้ว ถ้าจะเปลี่ยนให้ใส่รหัสผ่านใหม่ ถ้าจะลบให้เว้นชื่อผู้ใช้ว่าง")
 
     def _settings_row(self, card, title, text):
         row = ctk.CTkFrame(card, fg_color="transparent")
@@ -361,6 +391,45 @@ class App:
         """Blinks the taskbar button. Unlike a message box, it does not take over the keyboard."""
         ctypes.windll.user32.FlashWindow(ctypes.c_void_p(int(self.root.wm_frame(), 16)), True)
 
+    # --- opening ITECStock ---
+    def save_itec_login(self):
+        user, password = self.itec_user.get().strip(), self.itec_password.get()
+        if user and not password:
+            self.login_note.configure(text="กรุณาใส่รหัสผ่าน", text_color=RED)
+            return
+        self.settings.set_itec_login(user, password)
+        self.auto_open.set(bool(user))
+        self.save_options()
+        self.itec_password.delete(0, "end")
+        self.login_note.configure(text="บันทึกแล้ว" if user else "ลบบัญชีแล้ว", text_color=MUTED)
+
+    def open_itec(self):
+        if self.opening or self.busy or not self.opener:
+            return
+        if not self.settings.has_itec_login:
+            self._show_page(self.settings_page)
+            self.login_note.configure(text="ใส่ชื่อผู้ใช้และรหัสผ่านของ ITECStock ก่อน", text_color=RED)
+            return
+        self.opening = True
+        self.open_button.configure(text="กำลังเปิด ITECStock...")
+        threading.Thread(target=self._open_itec, daemon=True).start()
+
+    def _open_itec(self):
+        try:
+            if self.driver.customer_open():
+                self.driver.check_ready()
+                result = "ITECStock พร้อมอยู่แล้ว"
+            else:
+                self.opener.open(self.settings.itec_user, self.settings.itec_password())
+                result = "เปิด ITECStock แล้ว พร้อมคีย์"
+        except (OpenFailed, ItecNotReady, ItecNotResponding) as e:
+            result = f"เปิด ITECStock ไม่สำเร็จ: {e}"
+        except OSError as e:
+            result = f"เปิด ITECStock ไม่สำเร็จ: {e.strerror or e}"
+        except Exception as e:
+            result = f"เปิด ITECStock ไม่สำเร็จ: {type(e).__name__}"
+        self.events.put(("opened", result))
+
     def _watch_itec(self):
         while not self.closed:
             if not self.busy:
@@ -409,6 +478,10 @@ class App:
                     self.show_tab("ต้องแก้" if self._count("ต้องแก้") else "รอคีย์")
                     if self.auto_start.get() and self._ready_count():
                         self.start()
+        elif name == "opened":
+            self.opening = False
+            self.open_button.configure(text="เปิด ITECStock")
+            self.say(data)
         elif name in ("stopped", "finished"):
             self._run_ended(data.get("reason", ""))
 
