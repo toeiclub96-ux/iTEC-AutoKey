@@ -145,6 +145,68 @@ class Layout(UiCase):
         self.assertEqual([j.status for j in self.queue.jobs()], [Status.DONE, Status.READY])
 
 
+class ClearingFinished(UiCase):
+    def setUp(self):
+        super().setUp()
+        self.asked = []
+        self.add(a=([order("DONE"), order("WAIT")], [SkippedPage("a.pdf", 2, "x")]))
+        self.queue.set_status(self.job("DONE").id, Status.DONE)
+        self.app.refresh()
+
+    def job(self, code):
+        return next(j for j in self.queue.jobs() if j.order.code == code)
+
+    def answer(self, value):
+        def ask(*args, **options):
+            self.asked.append(options)
+            return value
+        patch = mock.patch("ui.messagebox.askyesno", ask)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def shown(self):
+        return {j.order.code for j in self.app.jobs.values()}
+
+    def test_yes_hides_finished_and_keeps_unfinished(self):
+        self.answer(True)
+        self.add(b=([order("NEW")], []))
+        self.assertEqual(self.shown(), {"WAIT", "NEW"})
+        self.assertEqual(self.asked[0]["default"], "yes")
+        self.assertIs(self.job("DONE").status, Status.DONE)  # still remembered, so it is not typed twice
+        self.assertEqual(Settings.load(self.settings.path).cleared_at, self.settings.cleared_at)
+
+    def test_no_keeps_everything(self):
+        self.answer(False)
+        self.add(b=([order("NEW")], []))
+        self.assertEqual(self.shown(), {"DONE", "WAIT", "NEW", "-"})
+
+    def test_cleared_order_is_not_queued_again(self):
+        self.answer(True)
+        self.add(a=([order("DONE")], []))
+        self.assertTrue(self.said("เคยเพิ่มแล้ว 1"))
+        self.assertEqual(self.shown(), {"WAIT"})
+
+    def test_not_asked_while_running_or_without_a_pdf_or_finished_orders(self):
+        self.answer(True)
+        self.app.add_files(["C:/x/a.txt"])
+        self.app.busy = True
+        self.add(b=([order("NEW")], []))
+        self.app.busy = False
+        self.assertEqual(self.asked, [])
+        self.add(c=([], []))
+        self.add(d=([], []))
+        self.assertEqual(len(self.asked), 1)
+
+    def test_finished_orders_are_shown_for_two_hours(self):
+        now = time.time()
+        with mock.patch("ui.time.time", lambda: now + 1.9 * 3600):
+            self.app.refresh()
+        self.assertIn("DONE", self.shown())
+        with mock.patch("ui.time.time", lambda: now + 2.1 * 3600):
+            self.app.refresh()
+        self.assertEqual(self.shown(), {"WAIT"})
+
+
 class OpeningItec(UiCase):
     class Opener:
         def __init__(self, error=None):

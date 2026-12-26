@@ -16,7 +16,7 @@ import theme
 from appdata import APP_NAME
 from itec_driver import ItecDriver, ItecNotReady
 from itec_opener import OpenFailed
-from job_queue import EDITABLE, JobQueue
+from job_queue import EDITABLE, FINISHED, JobQueue
 from models import Status
 from pdf_reader import PROVINCES, PdfUnreadable, read_pdf
 from runner import Runner
@@ -32,7 +32,7 @@ TAB_ICONS = {"รอคีย์": "ready", "ต้องแก้": "fix", "ต
 HINTS = {"รอคีย์": "พร้อมคีย์ คลิกที่ชื่อหรือจังหวัดเพื่อแก้ได้",
          "ต้องแก้": "ข้อมูลไม่ครบ คลิกที่ชื่อหรือจังหวัดเพื่อแก้",
          "ต้องตรวจ": "ไม่แน่ใจว่าบันทึกแล้วหรือไม่ ค้นเลขออเดอร์ใน ITECStock ก่อนกดคีย์ใหม่",
-         "สำเร็จ": "บันทึกลง ITECStock แล้ว แสดง 12 ชั่วโมงล่าสุด",
+         "สำเร็จ": "บันทึกลง ITECStock แล้ว แสดง 2 ชั่วโมงล่าสุด",
          "ข้าม": "ไม่ได้คีย์ เพราะซ้ำ ถูกเอาออก หรือไม่ใช่ใบจัดส่ง ดูเหตุผลที่หมายเหตุ"}
 COLUMNS = {"code": ("ออเดอร์", 165), "name": ("ชื่อ", 200), "province": ("จังหวัด", 150), "note": ("หมายเหตุ", 230),
            "page": ("หน้า", 55), "file": ("ไฟล์", 150)}
@@ -50,7 +50,7 @@ DROP_TEXT = "ลากไฟล์ PDF มาวางที่นี่ หร�
 ZONES = {name: zone for zone, name in PROVINCES.items()}
 ZONE_ITEMS = sorted(f"{name} ({zone})" for name, zone in ZONES.items())
 SENDER_ZONE = "33"
-SHOW_FINISHED_SECONDS = 12 * 3600  # long enough for a run that passes midnight
+SHOW_FINISHED_SECONDS = 2 * 3600
 POLL_MS, ITEC_CHECK_SECONDS = 50, 3
 
 
@@ -301,9 +301,25 @@ class App:
         self.add_files(filedialog.askopenfilenames(parent=self.root, filetypes=[("PDF", "*.pdf")]))
 
     def on_drop(self, event):
-        self.add_files(self.root.tk.splitlist(event.data))
+        # Asking a question inside the drop event would freeze the window that the file came from.
+        self.root.after_idle(self.add_files, self.root.tk.splitlist(event.data))
+
+    def _offer_clearing(self):
+        """A new round starts: asks whether to hide the finished orders. They stay in the queue file,
+        so the same PDF is still recognised."""
+        self.refresh()
+        finished = sum(j.status in FINISHED for j in self.jobs.values())
+        if not finished or self.busy or self.reading:
+            return
+        if messagebox.askyesno(APP_NAME, f"ล้างรายการเก่าที่จบแล้ว {finished} รายการออกจากหน้าจอไหม (แนะนำ)\n\n"
+                               "รายการที่ยังไม่จบและข้อมูลใน ITECStock ไม่ถูกลบ", default="yes", parent=self.root):
+            self.settings.cleared_at = time.time()
+            self.settings.save()
+            self.refresh()
 
     def add_files(self, paths: list[str]) -> None:
+        if any(path.lower().endswith(".pdf") for path in paths):
+            self._offer_clearing()
         for path in paths:
             if path.lower().endswith(".pdf"):
                 self.reading += 1
@@ -496,7 +512,8 @@ class App:
         self.refresh()
 
     def refresh(self):
-        self.jobs = {j.id: j for j in self.queue.recent(time.time() - SHOW_FINISHED_SECONDS)}
+        self.jobs = {j.id: j for j in self.queue.recent(
+            max(time.time() - SHOW_FINISHED_SECONDS, self.settings.cleared_at))}
         rows = {str(j.id): j for j in self.jobs.values() if j.status in TABS[self.tab]}
         if self.editor and str(self.editor[1]) not in rows:
             self._close_editor()

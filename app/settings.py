@@ -21,6 +21,7 @@ class Settings:
     auto_open: bool = False
     itec_user: str = ""
     _itec_password: str = field(default="", repr=False)  # encrypted
+    cleared_at: float = 0.0  # orders finished before this time are hidden
     _password: dict = field(default_factory=dict, repr=False)
 
     @classmethod
@@ -32,12 +33,13 @@ class Settings:
             data = json.load(f)
         return cls(path, bool(data["skip_comset"]), bool(data["skip_duplicate"]), bool(data["auto_start"]),
                    data.get("appearance", "system"), bool(data.get("auto_open")), data.get("itec_user", ""),
-                   data.get("itec_password", ""), data["password"])
+                   data.get("itec_password", ""), data.get("cleared_at", 0.0), data["password"])
 
     def save(self) -> None:
         data = {"skip_comset": self.skip_comset, "skip_duplicate": self.skip_duplicate,
                 "auto_start": self.auto_start, "appearance": self.appearance, "auto_open": self.auto_open,
-                "itec_user": self.itec_user, "itec_password": self._itec_password, "password": self._password}
+                "itec_user": self.itec_user, "itec_password": self._itec_password,
+                "cleared_at": self.cleared_at, "password": self._password}
         with open(self.path + ".tmp", "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
         os.replace(self.path + ".tmp", self.path)
