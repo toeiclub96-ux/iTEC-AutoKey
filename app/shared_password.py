@@ -1,7 +1,7 @@
 """The one password for every user, set by the administrator with set_password.py.
 
-This file is public on GitHub, so it holds only a slow, salted hash. A short password could still be
-guessed from it, which is why set_password.py asks for a long one.
+This file is public on GitHub, so it holds only a slow, salted hash. A short password can still be
+guessed from it. That is accepted: it only keeps casual users out, and ITECStock has its own login.
 """
 import hashlib
 import hmac

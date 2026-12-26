@@ -54,14 +54,18 @@ class Shared(unittest.TestCase):
         self.assertTrue(shared_password.load(self.path).check("Test-Only-Value-1"))
         self.assertEqual(self.version(), {"version": "1.4.10", "runtime": 1})
 
+    def test_script_accepts_four_characters(self):
+        self.run_script("ab12", "ab12")
+        self.assertTrue(shared_password.load(self.path).check("ab12"))
+
     def test_script_can_choose_the_password(self):
         shown = self.run_script("")
         value = shown.call_args_list[1].args[0].split(": ")[1].split("\n")[0]
-        self.assertEqual(len(value), 14)
+        self.assertEqual(len(value), 6)
         self.assertTrue(shared_password.load(self.path).check(value))
 
     def test_script_refuses_weak_or_mistyped(self):
-        for typed in (["short"], ["รหัสภาษาไทยยาวมาก"], ["aaaaaaaaaaaaaa"], ["Test-Only-Value-1", "Test-Only-Value-2"]):
+        for typed in (["abc"], ["รหัสภาษาไทย"], ["Test-Only-Value-1", "Test-Only-Value-2"]):
             with self.subTest(typed), self.assertRaises(SystemExit):
                 self.run_script(*typed)
             self.assertFalse(self.path.exists())
